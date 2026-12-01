@@ -18,6 +18,8 @@ X gif to sticker downloads the source files. X serves GIF clips as MP4, so those
 
 WhatsApp requires at least three stickers per pack, so X gif to sticker adds up to two animated starter stickers. Your second and third GIFs replace the starters. The pack holds up to 30 GIF stickers, with the newest first.
 
+Each saved sticker advances the pack’s data version and notifies observers of both the pack metadata and sticker list. WhatsApp controls when its sticker tray reloads. The app publishes updates automatically, but immediate tray refresh depends on WhatsApp.
+
 X gif to sticker sends the post ID to FxEmbed for lookup and fetches attachments from X’s media CDN. Stickers are generated on your device and saved in the app’s private storage. The app needs an internet connection for lookup and download. Sticker animations use the first 10 seconds of long GIFs and choose the first GIF when a post has several. Sticker conversion requires an X GIF attachment.
 
 ## Build

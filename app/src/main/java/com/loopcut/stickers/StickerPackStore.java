@@ -101,12 +101,18 @@ final class StickerPackStore {
         }
 
         Uri base = Uri.parse("content://" + authority(context));
-        try {
-            context.getContentResolver().notifyChange(base.buildUpon().appendPath("metadata").build(), null, 0);
-            context.getContentResolver().notifyChange(
-                    base.buildUpon().appendPath("stickers").appendPath(PACK_ID).build(), null, 0);
-        } catch (RuntimeException error) {
-            Log.w("Loopcut", "Could not notify sticker pack observers", error);
+        Uri metadata = base.buildUpon().appendPath("metadata").build();
+        Uri[] changed = {
+                metadata,
+                metadata.buildUpon().appendPath(PACK_ID).build(),
+                base.buildUpon().appendPath("stickers").appendPath(PACK_ID).build()
+        };
+        for (Uri uri : changed) {
+            try {
+                context.getContentResolver().notifyChange(uri, null, 0);
+            } catch (RuntimeException error) {
+                Log.w("Loopcut", "Could not notify sticker pack observers at " + uri, error);
+            }
         }
     }
 
