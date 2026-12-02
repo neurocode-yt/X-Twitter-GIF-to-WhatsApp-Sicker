@@ -1,17 +1,24 @@
 package com.loopcut.stickers;
 
 import android.content.ActivityNotFoundException;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Rect;
+import android.graphics.ImageDecoder;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +34,7 @@ final class DownloadPanel extends LinearLayout {
     private final MainActivity activity;
     private final DownloadFlow flow;
     private final Runnable startDownload;
+    private final boolean videoExports;
     private final LinearLayout savedFiles;
     private final LinearLayout attachments;
     private final TextView location;
@@ -37,11 +45,12 @@ final class DownloadPanel extends LinearLayout {
     private TwitterGifSource.Post shownPost;
     private MediaDownloads.Result shownResult;
 
-    DownloadPanel(MainActivity activity, DownloadFlow flow, Runnable startDownload) {
+    DownloadPanel(MainActivity activity, DownloadFlow flow, Runnable startDownload, boolean videoExports) {
         super(activity);
         this.activity = activity;
         this.flow = flow;
         this.startDownload = startDownload;
+        this.videoExports = videoExports;
         setOrientation(VERTICAL);
         savedFiles = activity.column();
         attachments = activity.column();
@@ -133,7 +142,8 @@ final class DownloadPanel extends LinearLayout {
         if (shownResult == null) return;
         if (!shownResult.saved.isEmpty()) {
             LinearLayout title = activity.row();
-            title.addView(sectionTitle("Downloaded"), new LinearLayout.LayoutParams(0, -2, 1));
+            title.addView(sectionTitle(videoExports ? "Export ready" : "Downloaded"),
+                    new LinearLayout.LayoutParams(0, -2, 1));
             int count = shownResult.saved.size();
             TextView size = activity.text(count == 1 ? "1 file" : count + " files", 12, LIME, "sans-serif-medium");
             title.addView(size, new LinearLayout.LayoutParams(-2, -2));
@@ -150,10 +160,14 @@ final class DownloadPanel extends LinearLayout {
                 name.setMaxLines(2);
                 name.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                Button open = activity.button("Open", 13, LIME, 0xff26392a, 10, 0);
-                open.setContentDescription("Open " + file.filename);
-                open.setOnClickListener(view -> open(file));
-                LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(activity.dp(64), activity.dp(45));
+                String action = videoExports ? "Preview" : "Open";
+                Button open = activity.button(action, 13, LIME, 0xff30344a, 10, 0);
+                open.setContentDescription(action + " " + file.filename);
+                open.setOnClickListener(view -> {
+                    if (videoExports) preview(file);
+                    else open(file);
+                });
+                LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(activity.dp(80), activity.dp(45));
                 openParams.setMarginStart(activity.dp(8));
                 row.addView(open, openParams);
                 activity.append(rows, row, 3, 48);
@@ -185,6 +199,46 @@ final class DownloadPanel extends LinearLayout {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
         } catch (ActivityNotFoundException | SecurityException exception) {
             Toast.makeText(activity, "Open the file from Downloads / Loopcut.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void preview(MediaDownloads.Saved file) {
+        if ("video/mp4".equals(file.mimeType)) {
+            VideoView video = new VideoView(activity);
+            AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("MP4 loop")
+                    .setView(video).setNegativeButton("Close", null)
+                    .setPositiveButton("Open file", (sheet, action) -> open(file)).create();
+            video.setOnPreparedListener(player -> {
+                player.setLooping(true);
+                video.start();
+            });
+            video.setOnErrorListener((player, what, extra) -> {
+                dialog.dismiss();
+                open(file);
+                return true;
+            });
+            dialog.setOnDismissListener(sheet -> video.stopPlayback());
+            dialog.show();
+            video.setVideoURI(file.uri);
+            return;
+        }
+
+        try {
+            Drawable drawable = ImageDecoder.decodeDrawable(
+                    ImageDecoder.createSource(activity.getContentResolver(), file.uri));
+            ImageView image = new ImageView(activity);
+            image.setAdjustViewBounds(true);
+            image.setImageDrawable(drawable);
+            AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Animated GIF")
+                    .setView(image).setNegativeButton("Close", null)
+                    .setPositiveButton("Open file", (sheet, action) -> open(file)).create();
+            if (drawable instanceof AnimatedImageDrawable animation) {
+                dialog.setOnDismissListener(sheet -> animation.stop());
+                animation.start();
+            }
+            dialog.show();
+        } catch (IOException | RuntimeException error) {
+            open(file);
         }
     }
 

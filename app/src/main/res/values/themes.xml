@@ -3,8 +3,8 @@
     <string name="app_name">X gif to sticker</string>
     <style name="Theme.Loopcut" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#101715</item>
-        <item name="android:colorAccent">#B7F76C</item>
+        <item name="android:windowBackground">#11121C</item>
+        <item name="android:colorAccent">#BDF383</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

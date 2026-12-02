@@ -6,7 +6,9 @@ import android.os.Looper;
 import android.util.Log;
 
 import java.io.IOException;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +24,7 @@ final class DownloadFlow {
     boolean running;
     String progress;
     String error;
+    String completedExport;
 
     DownloadFlow(Context context) {
         this.context = context.getApplicationContext();
@@ -102,6 +105,51 @@ final class DownloadFlow {
                 mainThread.post(() -> finish("Couldn’t save the selected files. Try again."));
             }
         }, "Loopcut media saver").start();
+    }
+
+    void exportVideo(String link, VideoExport.Format format) {
+        if (running) return;
+        result = null;
+        begin("Finding video…");
+        new Thread(() -> {
+            File source = null;
+            File output = null;
+            try {
+                TwitterGifSource.Post found = TwitterGifSource.lookup(link);
+                TwitterGifSource.Media movie = null;
+                for (TwitterGifSource.Media item : found.media) {
+                    if ("video".equals(item.kind) || "gif".equals(item.kind)) {
+                        movie = item;
+                        break;
+                    }
+                }
+                if (movie == null) throw new IOException("This post has no video or GIF to convert.");
+                source = File.createTempFile("video-export-", ".mp4", context.getCacheDir());
+                output = File.createTempFile("video-export-", ".tmp", context.getCacheDir());
+                TwitterGifSource.download(movie, source);
+                mainThread.post(() -> {
+                    progress = format == VideoExport.Format.GIF ? "Encoding GIF…" : "Making MP4 loop…";
+                    notifyObserver();
+                });
+                VideoExport.convert(source, output, format);
+                String name = "x-" + found.id + "-" + movie.index + "-" + format.filename;
+                MediaDownloads.Saved saved = MediaDownloads.saveFile(context, output, name, format.mime);
+                mainThread.post(() -> {
+                    completedExport = link;
+                    result = new MediaDownloads.Result(Collections.singletonList(saved),
+                            Collections.emptyList(), Collections.emptyList());
+                    finish(null);
+                });
+            } catch (IOException exception) {
+                mainThread.post(() -> finish(message(exception, "Couldn’t export this video.")));
+            } catch (RuntimeException exception) {
+                Log.w("Loopcut", "Video export failed", exception);
+                mainThread.post(() -> finish("Couldn’t export this video."));
+            } finally {
+                if (source != null) source.delete();
+                if (output != null) output.delete();
+            }
+        }, "Loopcut video export").start();
     }
 
     void select(TwitterGifSource.Media media, boolean checked) {

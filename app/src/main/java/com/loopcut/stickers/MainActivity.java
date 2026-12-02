@@ -45,13 +45,14 @@ import java.io.File;
 import java.io.IOException;
 
 public final class MainActivity extends Activity {
-    static final int BACK = 0xff101715;
-    static final int PANEL = 0xff19231f;
-    static final int LINE = 0xff39473f;
-    static final int TEXT = 0xfff3f7ed;
-    static final int MUTED = 0xffadbbb1;
-    static final int LIME = 0xffb7f76c;
-    static final int INK = 0xff172611;
+    static final int BACK = 0xff11121c;
+    static final int PANEL = 0xff1b1d2b;
+    static final int LINE = 0xff3a3e54;
+    static final int TEXT = 0xfff6f5ff;
+    static final int MUTED = 0xffb9b9cb;
+    static final int LIME = 0xffbdf383;
+    static final int INK = 0xff161b22;
+    private static final int LAVENDER = 0xffd6ccff;
     static final int ERROR = 0xffffb4a8;
     private static final int IMPORT_REQUEST = 40;
     private static final int DOWNLOAD_PERMISSION_REQUEST = 41;
@@ -62,16 +63,21 @@ public final class MainActivity extends Activity {
     private StickerPackStore store;
     private Conversion conversion;
     private DownloadFlow downloads;
+    private DownloadFlow exports;
     private DownloadPanel downloadPanel;
+    private DownloadPanel exportPanel;
     private LinearLayout stickerPanel;
     private ScrollView scroll;
     private Button stickerTab;
     private Button downloadTab;
+    private Button videoTab;
+    private Button gifFormat;
+    private Button soundFormat;
+    private LinearLayout formats;
     private TextView heading;
     private TextView accent;
     private TextView description;
     private EditText link;
-    private Button paste;
     private Button convert;
     private Button add;
     private FrameLayout inputFrame;
@@ -83,7 +89,10 @@ public final class MainActivity extends Activity {
     private ProgressBar progress;
     private File shownSticker;
     private boolean visible;
-    private boolean downloadMode;
+    private enum Mode { STICKERS, VIDEO, DOWNLOADS }
+    private Mode mode = Mode.STICKERS;
+    private VideoExport.Format exportFormat = VideoExport.Format.GIF;
+    private String clipboardLink;
 
     @Override
     public void onCreate(Bundle state) {
@@ -92,8 +101,14 @@ public final class MainActivity extends Activity {
         Session retained = (Session) getLastNonConfigurationInstance();
         conversion = retained == null ? new Conversion(this, store) : retained.conversion();
         downloads = retained == null ? new DownloadFlow(this) : retained.downloads();
-        downloadMode = state == null ? getPreferences(MODE_PRIVATE).getBoolean("downloads", false)
-                : state.getBoolean("downloads");
+        exports = retained == null ? new DownloadFlow(this) : retained.exports();
+        if (state != null) {
+            mode = Mode.valueOf(state.getString("mode", Mode.STICKERS.name()));
+            exportFormat = VideoExport.Format.valueOf(state.getString("format", VideoExport.Format.GIF.name()));
+            clipboardLink = state.getString("clipboardLink");
+        } else if (getPreferences(MODE_PRIVATE).getBoolean("downloads", false)) {
+            mode = Mode.DOWNLOADS;
+        }
         setContentView(makeScreen());
         applyMode();
         if (state != null) {
@@ -109,6 +124,7 @@ public final class MainActivity extends Activity {
         visible = true;
         conversion.observe(this::render);
         downloads.observe(this::render);
+        exports.observe(this::render);
     }
 
     @Override
@@ -116,6 +132,7 @@ public final class MainActivity extends Activity {
         visible = false;
         conversion.observe(null);
         downloads.observe(null);
+        exports.observe(null);
         stopPreview();
         super.onStop();
     }
@@ -129,13 +146,15 @@ public final class MainActivity extends Activity {
 
     @Override
     public Object onRetainNonConfigurationInstance() {
-        return new Session(conversion, downloads);
+        return new Session(conversion, downloads, exports);
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putString("link", link.getText().toString());
-        state.putBoolean("downloads", downloadMode);
+        state.putString("mode", mode.name());
+        state.putString("format", exportFormat.name());
+        state.putString("clipboardLink", clipboardLink);
         super.onSaveInstanceState(state);
     }
 
@@ -146,7 +165,7 @@ public final class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff1a2922, BACK, BACK}));
+                new int[]{0xff26223a, BACK, BACK}));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -192,20 +211,23 @@ public final class MainActivity extends Activity {
         append(page, brand, 0);
 
         LinearLayout modes = row();
-        modes.setBackground(shape(0xff19251e, 15, LINE));
+        modes.setBackground(shape(0xff171826, 16, LINE));
         modes.setPadding(dp(4), dp(4), dp(4), dp(4));
         append(page, modes, 17);
         stickerTab = button("Stickers", 14, TEXT, PANEL, 11, 0);
+        videoTab = button("Video GIF", 14, TEXT, PANEL, 11, 0);
         downloadTab = button("Downloads", 14, TEXT, PANEL, 11, 0);
         modes.addView(stickerTab, new LinearLayout.LayoutParams(0, dp(44), 1));
+        modes.addView(videoTab, new LinearLayout.LayoutParams(0, dp(44), 1));
         modes.addView(downloadTab, new LinearLayout.LayoutParams(0, dp(44), 1));
-        stickerTab.setOnClickListener(view -> switchMode(false));
-        downloadTab.setOnClickListener(view -> switchMode(true));
+        stickerTab.setOnClickListener(view -> switchMode(Mode.STICKERS));
+        videoTab.setOnClickListener(view -> switchMode(Mode.VIDEO));
+        downloadTab.setOnClickListener(view -> switchMode(Mode.DOWNLOADS));
 
         heading = text("", 40, TEXT, "sans-serif-black");
         heading.setLetterSpacing(-0.04f);
         heading.setAccessibilityHeading(true);
-        append(page, heading, 22);
+        append(page, heading, 25);
         accent = text("", 40, LIME, "sans-serif-black");
         accent.setLetterSpacing(-0.04f);
         append(page, accent, 0);
@@ -234,7 +256,7 @@ public final class MainActivity extends Activity {
         link.setSingleLine(true);
         link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         link.setImeOptions(EditorInfo.IME_ACTION_GO);
-        link.setHint("https://x.com/…");
+        link.setHint("Paste or enter an X post link");
         link.setTextSize(14);
         link.setTextColor(TEXT);
         link.setHintTextColor(0xffa1aea5);
@@ -243,10 +265,16 @@ public final class MainActivity extends Activity {
         link.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
         link.setOnFocusChangeListener((view, focused) -> updateInputOutline());
         inputRow.addView(link, new LinearLayout.LayoutParams(0, -1, 1));
-        paste = button("Paste", 13, LIME, 0xff283926, 10, 0);
-        paste.setMinWidth(dp(58));
-        inputRow.addView(paste, new LinearLayout.LayoutParams(-2, dp(46)));
-        paste.setOnClickListener(view -> paste());
+        formats = row();
+        formats.setBackground(shape(BACK, 13, LINE));
+        formats.setPadding(dp(4), dp(4), dp(4), dp(4));
+        gifFormat = button("GIF · silent", 13, TEXT, PANEL, 9, 0);
+        soundFormat = button("MP4 · with audio", 13, TEXT, PANEL, 9, 0);
+        formats.addView(gifFormat, new LinearLayout.LayoutParams(0, dp(44), 1));
+        formats.addView(soundFormat, new LinearLayout.LayoutParams(0, dp(44), 1));
+        gifFormat.setOnClickListener(view -> chooseFormat(VideoExport.Format.GIF));
+        soundFormat.setOnClickListener(view -> chooseFormat(VideoExport.Format.MP4));
+        append(form, formats, 10);
 
         FrameLayout primary = new FrameLayout(this);
         append(form, primary, 11, 51);
@@ -274,6 +302,8 @@ public final class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 conversion.clearError();
                 downloads.linkChanged(s.toString());
+                exports.linkChanged(s.toString());
+                updateActionText();
             }
             @Override public void afterTextChanged(Editable editable) {}
         });
@@ -281,8 +311,10 @@ public final class MainActivity extends Activity {
         stickerPanel = column();
         append(page, stickerPanel, 0);
         addStickerPreview();
-        downloadPanel = new DownloadPanel(this, downloads, this::downloadSelected);
+        downloadPanel = new DownloadPanel(this, downloads, this::downloadSelected, false);
         append(page, downloadPanel, 0);
+        exportPanel = new DownloadPanel(this, exports, this::downloadSelected, true);
+        append(page, exportPanel, 0);
         return root;
     }
 
@@ -293,14 +325,14 @@ public final class MainActivity extends Activity {
         previewHeader.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         count = text("", 12, LIME, "sans-serif-medium");
         count.setPadding(dp(9), dp(4), dp(9), dp(4));
-        count.setBackground(shape(0xff223126, 30, LINE));
+        count.setBackground(shape(0xff26283a, 30, LINE));
         previewHeader.addView(count, new LinearLayout.LayoutParams(-2, -2));
         append(stickerPanel, previewHeader, 23);
 
         FrameLayout preview = new FrameLayout(this);
-        preview.setBackground(shape(0xff19241e, 19, LINE));
+        preview.setBackground(shape(0xff1a1c2a, 19, LINE));
         preview.setClipToOutline(true);
-        preview.addView(new LoopArt(this, LoopArt.GRID, 0xff223029), new FrameLayout.LayoutParams(-1, -1));
+        preview.addView(new LoopArt(this, LoopArt.GRID, 0xff27283a), new FrameLayout.LayoutParams(-1, -1));
         append(stickerPanel, preview, 10, 150);
         image = new ImageView(this);
         image.setPadding(dp(8), dp(6), dp(8), dp(6));
@@ -319,7 +351,7 @@ public final class MainActivity extends Activity {
         append(placeholder, emptyLabel, 4);
         emptyPreview = placeholder;
 
-        add = button("Add to WhatsApp", 15, LIME, 0xff1c2b22, 14, 0xff52704d);
+        add = button("Add to WhatsApp", 15, LIME, 0xff222a2c, 14, 0xff505b68);
         add.setOnClickListener(view -> addToWhatsApp());
         append(stickerPanel, add, 13, 50);
 
@@ -333,29 +365,39 @@ public final class MainActivity extends Activity {
         if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
         CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if (shared == null || shared.length() == 0) return;
+        clipboardLink = null;
         link.setText(shared);
         link.setSelection(0);
     }
 
-    private void paste() {
+    private String readClipboard() {
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
         CharSequence pasted = clip == null || clip.getItemCount() == 0
                 ? null : clip.getItemAt(0).getText();
-        if (pasted == null || pasted.toString().trim().isEmpty()) {
-            Toast.makeText(this, "Copy a post link from X first.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        link.setText(pasted);
-        link.setSelection(0);
+        return pasted == null ? "" : pasted.toString().trim();
     }
 
     private void submitLink() {
-        if (conversion.running || downloads.running) return;
+        if (busy()) return;
+        if (usesClipboard()) {
+            String pasted = readClipboard();
+            if (!pasted.isEmpty()) {
+                clipboardLink = pasted;
+                if (!pasted.contentEquals(link.getText())) link.setText(pasted);
+                clipboardLink = link.getText().toString();
+            } else if (link.getText().toString().trim().isEmpty()) {
+                Toast.makeText(this, "Copy an X post link first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
         hideKeyboard();
         String submitted = link.getText().toString();
-        if (downloadMode) downloads.find(submitted);
-        else conversion.start(submitted);
+        switch (mode) {
+            case STICKERS -> conversion.start(submitted);
+            case VIDEO -> downloadSelected();
+            case DOWNLOADS -> downloads.find(submitted);
+        }
     }
 
     private void hideKeyboard() {
@@ -365,55 +407,108 @@ public final class MainActivity extends Activity {
         link.setSelection(0);
     }
 
-    private void switchMode(boolean showDownloads) {
-        if (downloadMode == showDownloads || conversion.running || downloads.running) return;
+    private void switchMode(Mode choice) {
+        if (mode == choice || busy()) return;
         hideKeyboard();
-        downloadMode = showDownloads;
-        getPreferences(MODE_PRIVATE).edit().putBoolean("downloads", downloadMode).apply();
+        mode = choice;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("downloads", mode == Mode.DOWNLOADS).apply();
         applyMode();
         render();
         scroll.scrollTo(0, 0);
     }
 
+    private void chooseFormat(VideoExport.Format format) {
+        exportFormat = format;
+        styleTab(gifFormat, format == VideoExport.Format.GIF);
+        styleTab(soundFormat, format == VideoExport.Format.MP4);
+    }
+
     private void applyMode() {
-        heading.setText(downloadMode ? "Save media" : "Turn a GIF into");
-        accent.setText(downloadMode ? "from X." : "a sticker.");
-        description.setText(downloadMode ? "Download photos, videos, and GIFs from a public X (Twitter) post."
-                : "Paste an X (Twitter) GIF post link to make an animated WhatsApp sticker.");
-        styleTab(stickerTab, !downloadMode);
-        styleTab(downloadTab, downloadMode);
-        stickerPanel.setVisibility(downloadMode ? View.GONE : View.VISIBLE);
-        downloadPanel.setVisibility(downloadMode ? View.VISIBLE : View.GONE);
+        switch (mode) {
+            case STICKERS -> {
+                heading.setText("Turn a GIF into");
+                accent.setText("a sticker.");
+                description.setText("Copy an X GIF post link and turn it into an animated WhatsApp sticker.");
+            }
+            case VIDEO -> {
+                heading.setText("Turn X videos");
+                accent.setText("into loops.");
+                description.setText("Convert the first 6 seconds. Choose a silent GIF or an MP4 with the original audio.");
+            }
+            case DOWNLOADS -> {
+                heading.setText("Save media");
+                accent.setText("from X.");
+                description.setText("Download photos, videos, and GIF clips from a public post.");
+            }
+        }
+        accent.setTextColor(mode == Mode.VIDEO ? LAVENDER : LIME);
+        styleTab(stickerTab, mode == Mode.STICKERS);
+        styleTab(videoTab, mode == Mode.VIDEO);
+        styleTab(downloadTab, mode == Mode.DOWNLOADS);
+        chooseFormat(exportFormat);
+        formats.setVisibility(mode == Mode.VIDEO ? View.VISIBLE : View.GONE);
+        stickerPanel.setVisibility(mode == Mode.STICKERS ? View.VISIBLE : View.GONE);
+        downloadPanel.setVisibility(mode == Mode.DOWNLOADS ? View.VISIBLE : View.GONE);
+        exportPanel.setVisibility(mode == Mode.VIDEO ? View.VISIBLE : View.GONE);
     }
 
     private void styleTab(Button tab, boolean selected) {
         tab.setSelected(selected);
         tab.setTextColor(selected ? INK : MUTED);
         tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x29ffffff),
-                shape(selected ? 0xffd6cef9 : 0x00000000, 11, 0), shape(Color.WHITE, 11, 0)));
+                shape(selected ? LAVENDER : 0x00000000, 11, 0), shape(Color.WHITE, 11, 0)));
     }
 
     private void render() {
-        boolean running = conversion.running || downloads.running;
+        String completed = mode == Mode.STICKERS ? conversion.completedLink
+                : mode == Mode.VIDEO ? exports.completedExport : null;
+        if (completed != null) {
+            conversion.completedLink = null;
+            exports.completedExport = null;
+            if (completed.contentEquals(link.getText())) link.setText("");
+        }
+        boolean running = busy();
         stickerTab.setEnabled(!running);
+        videoTab.setEnabled(!running);
         downloadTab.setEnabled(!running);
         link.setEnabled(!running);
-        paste.setEnabled(!running);
-        paste.setAlpha(running ? 0.55f : 1f);
+        gifFormat.setEnabled(!running);
+        soundFormat.setEnabled(!running);
         convert.setEnabled(!running);
-        String status = downloadMode ? downloads.progress : conversion.progress;
-        convert.setText(running && status != null ? status : downloadMode ? "Find media" : "Convert to sticker");
+        updateActionText();
         progress.setVisibility(running ? View.VISIBLE : View.GONE);
-        String error = downloadMode ? downloads.error : conversion.error;
+        String error = mode == Mode.STICKERS ? conversion.error : activeDownloads().error;
         feedback.setText(error);
         feedback.setVisibility(error == null ? View.GONE : View.VISIBLE);
         updateInputOutline();
-        if (downloadMode) {
-            stopPreview();
-            downloadPanel.render();
-        } else {
+        if (mode == Mode.STICKERS) {
             renderSticker();
+        } else {
+            stopPreview();
+            if (mode == Mode.VIDEO) exportPanel.render();
+            else downloadPanel.render();
         }
+    }
+
+    private boolean busy() {
+        return conversion.running || downloads.running || exports.running;
+    }
+
+    private DownloadFlow activeDownloads() {
+        return mode == Mode.VIDEO ? exports : downloads;
+    }
+
+    private void updateActionText() {
+        String status = mode == Mode.STICKERS ? conversion.progress : activeDownloads().progress;
+        String action = mode == Mode.DOWNLOADS
+                ? (usesClipboard() ? "Paste & find media" : "Find media")
+                : (usesClipboard() ? "Paste & convert" : "Convert");
+        convert.setText(status != null ? status : action);
+    }
+
+    private boolean usesClipboard() {
+        String entered = link.getText().toString();
+        return entered.equals(clipboardLink) || entered.trim().isEmpty();
     }
 
     private void renderSticker() {
@@ -460,7 +555,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateInputOutline() {
-        String error = downloadMode ? downloads.error : conversion.error;
+        String error = mode == Mode.STICKERS ? conversion.error : activeDownloads().error;
         int border = error != null ? ERROR : link.hasFocus() ? LIME : LINE;
         inputFrame.setBackground(shape(BACK, 13, border));
     }
@@ -471,7 +566,7 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, DOWNLOAD_PERMISSION_REQUEST);
             return;
         }
-        downloads.save();
+        saveSelectedMedia();
     }
 
     @Override
@@ -479,10 +574,15 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != DOWNLOAD_PERMISSION_REQUEST) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            downloads.save();
+            saveSelectedMedia();
         } else {
             Toast.makeText(this, "Allow storage access to save files on Android 9.", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void saveSelectedMedia() {
+        if (mode == Mode.VIDEO) exports.exportVideo(link.getText().toString(), exportFormat);
+        else downloads.save();
     }
 
     private void addToWhatsApp() {
@@ -616,5 +716,5 @@ public final class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private record Session(Conversion conversion, DownloadFlow downloads) {}
+    private record Session(Conversion conversion, DownloadFlow downloads, DownloadFlow exports) {}
 }

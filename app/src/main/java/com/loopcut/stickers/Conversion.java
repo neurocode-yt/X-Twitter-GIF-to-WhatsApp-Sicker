@@ -17,6 +17,7 @@ final class Conversion {
     boolean running;
     String progress;
     String error;
+    String completedLink;
 
     Conversion(Context context, StickerPackStore store) {
         this.context = context.getApplicationContext();
@@ -96,6 +97,7 @@ final class Conversion {
             running = false;
             progress = null;
             error = finalFailure;
+            if (finalFailure == null) completedLink = link;
             notifyObserver();
         });
     }

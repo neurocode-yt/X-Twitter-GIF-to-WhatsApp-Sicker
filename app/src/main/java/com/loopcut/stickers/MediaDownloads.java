@@ -78,7 +78,7 @@ final class MediaDownloads {
         return new Result(saved, errors, failed);
     }
 
-    private static Saved saveFile(Context context, File staged, String name, String mimeType)
+    static Saved saveFile(Context context, File staged, String name, String mimeType)
             throws IOException {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
